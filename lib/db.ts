@@ -107,8 +107,26 @@ export const DEFAULT_TABLES: [number, string, number][] = [
   [5, 'TABLE 05', 4], [6, 'TABLE 06', 6], [7, 'TABLE 07', 6], [8, 'TABLE 08', 8],
 ];
 
+// Columns added after the first release. SQLite has no "ADD COLUMN IF NOT EXISTS", so we check first.
+const ADD_COLUMNS: [table: string, column: string, type: string][] = [
+  ['payments', 'method', 'TEXT'],           // upi / card / netbanking / wallet ... as reported by Razorpay
+  ['payments', 'failure_reason', 'TEXT'],   // last failure text from a payment.failed webhook
+];
+
+/** Safe to run on every start and on an existing database: it only adds what is missing and never deletes data. */
+export async function migrate(db: Db) {
+  for (const [table, column, type] of ADD_COLUMNS) {
+    const cols = await db.prepare(`PRAGMA table_info(${table})`).all();
+    if (!cols.some((c: any) => c.name === column)) await db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type};`);
+  }
+  // One Razorpay payment id can only ever belong to one payment row (guards against double-crediting).
+  try { await db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_pay_provider_payment ON payments (provider_payment_id) WHERE provider_payment_id IS NOT NULL;'); }
+  catch (e) { console.error('[migrate] could not create idx_pay_provider_payment (duplicate payment ids already exist?)', e); }
+}
+
 export async function initDb(db: Db) {
   await db.exec(SCHEMA);
+  await migrate(db);
   const values = DEFAULT_TABLES.map(([id, label, seats]) => `(${Number(id)}, '${label.replace(/'/g, "''")}', ${Number(seats)})`).join(', ');
   await db.exec(`INSERT OR IGNORE INTO dining_tables (id, label, seats) VALUES ${values};`);
 }

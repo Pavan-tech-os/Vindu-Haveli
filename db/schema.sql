@@ -110,3 +110,45 @@ CREATE TABLE IF NOT EXISTS payments (
 );
 CREATE INDEX IF NOT EXISTS idx_pay_ref ON payments (purpose, ref_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_pay_provider_order ON payments (provider_order_id) WHERE provider_order_id IS NOT NULL;
+
+-- ===== Payments, refunds, webhooks and email log (added by the payment/refund upgrade) =====
+
+-- One row per refund attempt. 'initiating' = about to call Razorpay, 'unknown' = request sent but the outcome
+-- is not known (timeout/network), 'pending' / 'processed' / 'failed' = Razorpay's own refund states.
+CREATE TABLE IF NOT EXISTS refunds (
+  id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+  payment_id         INTEGER NOT NULL REFERENCES payments(id),
+  purpose            TEXT NOT NULL CHECK (purpose IN ('booking','order')),
+  ref_id             INTEGER NOT NULL,
+  provider_refund_id TEXT,                    -- rfnd_xxx returned by Razorpay
+  idempotency_key    TEXT NOT NULL UNIQUE,    -- sent as X-Refund-Idempotency; reused on retries
+  amount_paise       INTEGER NOT NULL CHECK (amount_paise > 0),
+  reason             TEXT NOT NULL DEFAULT '',
+  status             TEXT NOT NULL CHECK (status IN ('initiating','unknown','pending','processed','failed')),
+  error              TEXT NOT NULL DEFAULT '',
+  initiated_by       INTEGER REFERENCES users(id),
+  created_at         TEXT NOT NULL,           -- refund initiated
+  updated_at         TEXT NOT NULL,
+  processed_at       TEXT                     -- refund processed
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_refund_provider ON refunds (provider_refund_id) WHERE provider_refund_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_refund_inflight ON refunds (payment_id) WHERE status IN ('initiating','unknown','pending');
+CREATE INDEX IF NOT EXISTS idx_refund_ref ON refunds (purpose, ref_id);
+
+CREATE TABLE IF NOT EXISTS webhook_events (
+  event_id    TEXT PRIMARY KEY,               -- x-razorpay-event-id (or a hash of the body)
+  event       TEXT NOT NULL,
+  received_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS email_log (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  dedupe_key TEXT UNIQUE,                     -- same key = same notification, sent once
+  audience   TEXT NOT NULL CHECK (audience IN ('customer','owner')),
+  email_type TEXT NOT NULL,
+  status     TEXT NOT NULL CHECK (status IN ('sending','sent','failed','skipped')),
+  attempts   INTEGER NOT NULL DEFAULT 1,
+  error      TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  sent_at    TEXT
+);

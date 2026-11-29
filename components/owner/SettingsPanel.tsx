@@ -25,6 +25,7 @@ export default function SettingsPanel() {
           {num('hold_minutes', 'Payment hold (minutes)', 'Unpaid bookings release the table after this')}
           {num('max_advance_days', 'Book up to (days ahead)', '')}
           <label className="flex items-center gap-3 self-center text-sm"><input type="checkbox" checked={!!s.auto_confirm} onChange={(e) => setS({ ...s, auto_confirm: e.target.checked ? 1 : 0 })} className="h-4 w-4 accent-[#D6AD65]" />Auto-confirm paid bookings<br /><span className="text-xs text-taupe">Off = you accept or reject each one</span></label>
+          <label className="flex items-center gap-3 self-center text-sm"><input type="checkbox" checked={!!s.allow_partial_refund} onChange={(e) => setS({ ...s, allow_partial_refund: e.target.checked ? 1 : 0 })} className="h-4 w-4 accent-[#D6AD65]" />Allow partial refunds<br /><span className="text-xs text-taupe">Off = refunds are always the full amount</span></label>
         </div>
         {err && <p role="alert" className="text-sm text-red-400">{err}</p>}{msg && <p className="text-sm text-green-400">{msg}</p>}
         <button className="btn-gold" onClick={save}>Save settings</button>

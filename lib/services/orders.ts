@@ -4,6 +4,7 @@ import { totals } from '@/store/cartStore';
 import { ApiError, bad, int, optStr, phone as vPhone, str } from '../validate';
 import { makeCode } from './bookings';
 import { PublicUser } from './auth';
+import { payCols } from './paycols';
 
 export const ORDER_FLOW = ['new', 'accepted', 'preparing', 'ready', 'completed'] as const;
 export type OrderStatus = (typeof ORDER_FLOW)[number] | 'cancelled';
@@ -28,6 +29,15 @@ export async function createOrder(db: Db, user: PublicUser, input: Record<string
   const coupon = t.discount > 0 ? String(input.coupon).toUpperCase() : null;
   return tx(db, async (tr) => {
     const iso = new Date(now).toISOString();
+    if (method !== 'cod') { // double-click / retry safety: re-use an identical unpaid online order from the last 15 minutes instead of creating a second one
+      const sig = (xs: { id: string; qty: number }[]) => xs.map((x) => `${x.id}:${x.qty}`).sort().join(',');
+      const want = sig(items.map((i: any) => ({ id: i.dish.id, qty: i.qty })));
+      const recent = await tr.prepare("SELECT id FROM orders WHERE user_id = ? AND payment_status = 'pending' AND payment_method != 'cod' AND total = ? AND COALESCE(reservation_id,0) = ? AND created_at > ? ORDER BY id DESC LIMIT 5").all(user.id, total, reservation?.id ?? 0, new Date(now - 15 * 60_000).toISOString());
+      for (const o of recent) {
+        const have = sig((await tr.prepare('SELECT dish_id AS id, qty FROM order_items WHERE order_id = ?').all(o.id)) as any);
+        if (have === want) { await tr.prepare('UPDATE orders SET payment_method = ?, customer_name = ?, customer_phone = ?, address = ?, instructions = ?, updated_at = ? WHERE id = ?').run(method, name, phone, address, instructions, iso, o.id); return (await getOrderById(tr, o.id))!; }
+      }
+    }
     const r = await tr.prepare(`INSERT INTO orders (code, user_id, reservation_id, order_type, customer_name, customer_phone, address, instructions, coupon, subtotal, discount, tax, delivery_fee, total, payment_method, payment_status, status, created_at, updated_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'new', ?, ?)`).run(makeCode('VH-OD'), user.id, reservation?.id ?? null, reservation ? 'dine_in' : 'delivery', name, phone, address, instructions, coupon, t.subtotal, t.discount, t.tax, delivery, total, method, method === 'cod' ? 'cod' : 'pending', iso, iso);
     const id = Number(r.lastInsertRowid);
@@ -37,7 +47,7 @@ export async function createOrder(db: Db, user: PublicUser, input: Record<string
   });
 }
 
-const SELECT = `SELECT o.*, rs.code AS reservation_code, t.label AS table_label FROM orders o LEFT JOIN reservations rs ON rs.id = o.reservation_id LEFT JOIN dining_tables t ON t.id = rs.table_id`;
+const SELECT = `SELECT o.*, rs.code AS reservation_code, t.label AS table_label, ${payCols('order', 'o')} FROM orders o LEFT JOIN reservations rs ON rs.id = o.reservation_id LEFT JOIN dining_tables t ON t.id = rs.table_id`;
 const withItems = async (db: Db, o: any) => (o ? { ...o, items: await db.prepare('SELECT dish_id, name, veg, qty, unit_price FROM order_items WHERE order_id = ? ORDER BY id').all(o.id) } : o);
 export const getOrderById = async (db: Db, id: number): Promise<any> => withItems(db, await db.prepare(`${SELECT} WHERE o.id = ?`).get(id));
 export const getOrderByCode = async (db: Db, code: string): Promise<any> => withItems(db, await db.prepare(`${SELECT} WHERE o.code = ?`).get(code));
@@ -62,10 +72,5 @@ export async function ownerSetOrderStatus(db: Db, id: number, status: string, re
   else { const i = ORDER_FLOW.indexOf(o.status); if (ORDER_FLOW[i + 1] !== status) throw bad(`Next step after "${o.status}" is "${ORDER_FLOW[i + 1]}".`); }
   const pay = status === 'cancelled' && o.payment_status === 'paid' ? 'refund_pending' : o.payment_status;
   await db.prepare('UPDATE orders SET status = ?, cancel_reason = ?, payment_status = ?, updated_at = ? WHERE id = ?').run(status, status === 'cancelled' ? reason.trim().slice(0, 300) : '', pay, new Date(now).toISOString(), id);
-  return getOrderById(db, id);
-}
-export async function ownerOrderRefunded(db: Db, id: number, now = Date.now()) {
-  const r = await db.prepare("UPDATE orders SET payment_status = 'refunded', updated_at = ? WHERE id = ? AND payment_status = 'refund_pending'").run(new Date(now).toISOString(), id);
-  if (!r.changes) throw bad('No refund is pending for this order.');
-  return getOrderById(db, id);
+  return Object.assign(await getOrderById(db, id), { from_status: o.status }); // from_status lets the email say "rejected" (from new) or "cancelled"
 }

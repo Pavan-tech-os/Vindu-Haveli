@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { Db } from '../db';
 import { ApiError, bad, email as vEmail } from '../validate';
 import { hashPassword, passwordProblem, safeEqual } from '../password';
-import { esc, layout, sendMail } from '../mail';
+import { sendCustomerEmail } from '../notifications';
 
 const OTP_TTL_MS = 5 * 60_000, TOKEN_TTL_MS = 10 * 60_000, MAX_TRIES = 5, RESEND_MS = 60_000;
 const ready = new WeakSet<Db>();
@@ -29,8 +29,7 @@ export async function requestOtp(db: Db, rawEmail: unknown, now = Date.now()) {
   const otp = String(crypto.randomInt(100000, 1000000));
   await db.prepare('INSERT OR REPLACE INTO pw_reset (email, otp_hash, otp_expires, attempts, token_hash, token_expires, sent_at) VALUES (?,?,?,?,NULL,NULL,?)')
     .run(email, otpHash(email, otp), now + OTP_TTL_MS, 0, now);
-  await sendMail(email, 'Your Vindu Haveli password reset OTP', layout('Reset your password',
-    `<p>Hi ${esc(String(user.name).split(' ')[0])}, use this OTP to reset your password:</p><p style="font-size:32px;letter-spacing:8px;margin:14px 0"><b>${otp}</b></p><p>It is valid for ${OTP_TTL_MS / 60_000} minutes. If you did not ask for this, you can ignore this email; your password has not changed.</p>`));
+  await sendCustomerEmail('password_reset', { to: email, name: String(user.name), otp }); // customer EmailJS template; no dedupe key (every request is a new code)
 }
 
 /** Step 2. A correct OTP is used up immediately and exchanged for a single-use reset permission. */

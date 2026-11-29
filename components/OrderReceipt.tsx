@@ -6,6 +6,7 @@ import { StatusSteps } from './OrdersLive';
 import { api } from '@/lib/client';
 import { METHOD, ORDER_COLOR, ORDER_PAY, ORDER_STATUS } from '@/lib/labels';
 import { RESTAURANT as R } from '@/data/restaurant';
+import PaymentSummary from './PaymentSummary';
 
 export default function OrderReceipt({ initial }: { initial: any }) {
   const [o, setO] = useState(initial);
@@ -15,7 +16,8 @@ export default function OrderReceipt({ initial }: { initial: any }) {
       <div className="panel mx-auto max-w-lg space-y-4 p-6 no-print">
         <div className="flex items-center justify-between"><h2 className="font-serif text-2xl gold-text">Order status</h2><span className={`rounded-full border px-3 py-0.5 text-xs font-semibold ${ORDER_COLOR[o.status]}`}>{ORDER_STATUS[o.status]}</span></div>
         <StatusSteps status={o.status} />
-        {o.status === 'cancelled' && <p className="text-sm text-red-400">Cancelled: {o.cancel_reason}{o.payment_status === 'refund_pending' ? ' · Your refund is being processed by the restaurant.' : ''}</p>}
+        {o.status === 'cancelled' && <p className="text-sm text-red-400">Cancelled: {o.cancel_reason}</p>}
+        <PaymentSummary kind="order" e={o} />
         <p className="text-xs text-taupe">This page refreshes by itself.</p>
       </div>
       <div className="print-area mx-auto w-full max-w-lg rounded-2xl border-2 border-[#b8893a] bg-[#fffdf7] p-6 text-[#2a2113] shadow-xl sm:p-8">

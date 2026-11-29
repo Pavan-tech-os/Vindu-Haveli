@@ -8,7 +8,7 @@ import RestaurantLogo from '@/components/RestaurantLogo';
 import FoodVideoBackground from '@/components/FoodVideoBackground';
 import OrdersLive from '@/components/OrdersLive';
 import LogoutButton from '@/components/LogoutButton';
-import { BOOKING_STATUS, plain } from '@/lib/labels';
+import { BOOKING_STATUS, payMessage, plain } from '@/lib/labels';
 import { dateLabel, minutesLabel } from '@/lib/time';
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'My Dashboard | VINDU HAVELI' };
@@ -37,7 +37,7 @@ export default async function Dashboard() {
           <div className="mb-4 flex items-center justify-between"><h2 className="font-serif text-2xl">Recent bookings</h2><Link href="/my-bookings" className="text-sm text-gold underline">All bookings</Link></div>
           {bookings.length === 0 ? <p className="panel p-6 text-center text-taupe">No bookings yet.</p> : <div className="space-y-3">{bookings.map((b: any) => (
             <Link key={b.code} href={`/bookings/${b.code}`} className="panel flex flex-wrap items-center justify-between gap-2 p-4 hover:border-gold/60">
-              <div><p className="font-mono text-sm text-champagne">{b.code}</p><p className="text-sm text-taupe">{b.table_label} · {dateLabel(b.booking_date)} · {minutesLabel(b.start_min)}</p></div>
+              <div><p className="font-mono text-sm text-champagne">{b.code}</p><p className="text-sm text-taupe">{b.table_label} · {dateLabel(b.booking_date)} · {minutesLabel(b.start_min)}</p>{payMessage('booking', b) && <p className="mt-1 text-xs text-champagne">{payMessage('booking', b)}</p>}</div>
               <span className={`rounded-full border px-3 py-0.5 text-xs font-semibold ${BOOKING_STATUS[b.status][1]}`}>{BOOKING_STATUS[b.status][0]}</span></Link>))}</div>}
         </section>
         <section>

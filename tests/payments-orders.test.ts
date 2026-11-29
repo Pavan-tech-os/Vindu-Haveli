@@ -4,13 +4,13 @@ import crypto from 'node:crypto';
 import { freshDb, addUser, NOW } from './helpers';
 import { createBooking } from '@/lib/services/bookings';
 import { createIntent, demoConfirm, verifyRazorpay, handleWebhook, payMode } from '@/lib/services/payments';
-import { createOrder, ownerListOrders, ownerSetOrderStatus, getOrderByCode, ownerOrderRefunded } from '@/lib/services/orders';
+import { createOrder, ownerListOrders, ownerSetOrderStatus, getOrderByCode } from '@/lib/services/orders';
 import { ALL_DISHES } from '@/data/dishes';
 
 const book = { date: '2026-11-13', start: 19 * 60, guests: 2, tableId: 1, name: 'Asha Rao', phone: '9876543210' };
 const KEY = 'rzp_test_key', SECRET = 'topsecret';
 const sign = (o: string, p: string) => crypto.createHmac('sha256', SECRET).update(`${o}|${p}`).digest('hex');
-const env = (rz: boolean) => { delete process.env.ALLOW_DEMO_PAYMENTS; if (rz) { process.env.RAZORPAY_KEY_ID = KEY; process.env.RAZORPAY_KEY_SECRET = SECRET; } else { delete process.env.RAZORPAY_KEY_ID; delete process.env.RAZORPAY_KEY_SECRET; } };
+const env = (rz: boolean) => { process.env.ALLOW_DEMO_PAYMENTS = 'true'; if (rz) { process.env.RAZORPAY_KEY_ID = KEY; process.env.RAZORPAY_KEY_SECRET = SECRET; } else { delete process.env.RAZORPAY_KEY_ID; delete process.env.RAZORPAY_KEY_SECRET; } };
 const mockFetch = (payment: any = {}) => (async (url: string, init?: any) => {
   if (url.endsWith('/orders')) return { ok: true, status: 200, json: async () => ({ id: 'order_ABC' }) };
   if (url.includes('/capture')) return { ok: true, status: 200, json: async () => ({ ...payment, status: 'captured' }) };
@@ -22,6 +22,9 @@ test('no keys + demo allowed => demo mode; ALLOW_DEMO_PAYMENTS=false => disabled
   const db = (await freshDb()); const u = (await addUser(db)); const b = (await createBooking(db, u, book, NOW));
   await assert.rejects(async () => (await createIntent(db, { purpose: 'booking', refId: b.id, userId: u.id, amountPaise: 20000, receipt: b.code })), /not configured/);
   env(true); assert.equal(payMode(), 'razorpay'); env(false);
+  // Demo payments can NEVER happen in production, even if ALLOW_DEMO_PAYMENTS=true is left on by mistake.
+  const prev = process.env.NODE_ENV; (process.env as any).NODE_ENV = 'production'; assert.equal(payMode(), 'disabled'); (process.env as any).NODE_ENV = prev;
+  delete process.env.ALLOW_DEMO_PAYMENTS; assert.equal(payMode(), 'disabled'); // unset = off
 });
 
 test('demo payment is recorded as DEMO, never as paid', async () => {
@@ -68,7 +71,7 @@ test('webhook: bad signature rejected, good captured event settles the booking o
   const raw = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: 'pay_9', order_id: 'order_ABC', amount: 20000 } } } });
   await assert.rejects(async () => (await handleWebhook(db, raw, 'nope')), /Bad signature/);
   const sig = crypto.createHmac('sha256', 'whsec').update(raw).digest('hex');
-  assert.deepEqual((await handleWebhook(db, raw, sig)), { ok: true }); assert.deepEqual((await handleWebhook(db, raw, sig)), { ignored: true });
+  assert.deepEqual((await handleWebhook(db, raw, sig, 'evt_1')), { ok: true }); assert.deepEqual((await handleWebhook(db, raw, sig, 'evt_1')), { duplicate: true }); // Razorpay retry = same event id
   assert.equal((await db.prepare('SELECT payment_status FROM reservations WHERE id = ?').get(b.id)).payment_status, 'paid');
   const wrongAmt = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: 'x', order_id: 'order_ABC', amount: 1 } } } });
   assert.deepEqual((await handleWebhook(db, wrongAmt, crypto.createHmac('sha256', 'whsec').update(wrongAmt).digest('hex'))), { ignored: true });
@@ -111,13 +114,12 @@ test('order status flow New > Accepted > Preparing > Ready > Completed; cancel n
   assert.equal((await ownerListOrders(db, { active: true })).length, 0); assert.equal((await ownerListOrders(db, { status: 'cancelled' })).length, 1);
 });
 
-test('cancelling a really-paid order flags a refund; owner can mark it refunded', async () => {
+test('cancelling a really-paid order flags a refund (the real refund is tested in refunds.test.ts)', async () => {
   env(true); const db = (await freshDb()); const u = (await addUser(db)); const o = (await createOrder(db, u, { ...o1, method: 'card', items: cart([ALL_DISHES[0].id, 1]) }, NOW));
   const f = mockFetch({ id: 'pay_2', order_id: 'order_ABC', amount: o.total * 100, status: 'captured' });
   await createIntent(db, { purpose: 'order', refId: o.id, userId: u.id, amountPaise: o.total * 100, receipt: o.code }, f);
   await verifyRazorpay(db, u.id, { razorpay_order_id: 'order_ABC', razorpay_payment_id: 'pay_2', razorpay_signature: sign('order_ABC', 'pay_2') }, f);
   assert.equal((await ownerSetOrderStatus(db, o.id, 'cancelled', 'Kitchen closed')).payment_status, 'refund_pending');
-  assert.equal((await ownerOrderRefunded(db, o.id)).payment_status, 'refunded'); await assert.rejects(async () => (await ownerOrderRefunded(db, o.id)), /No refund/);
   env(false);
 });
 

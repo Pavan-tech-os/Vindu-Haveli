@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Check } from 'lucide-react';
 import { api, rupees } from '@/lib/client';
-import { ORDER_COLOR, ORDER_PAY, ORDER_STATUS } from '@/lib/labels';
+import { ORDER_COLOR, ORDER_PAY, ORDER_STATUS, payMessage } from '@/lib/labels';
 
 const STEPS = ['new', 'accepted', 'preparing', 'ready', 'completed'];
 export function StatusSteps({ status }: { status: string }) {
@@ -37,6 +37,7 @@ export default function OrdersLive({ initial, limit }: { initial: any[]; limit?:
           <p className="text-sm text-taupe">{o.items.map((i: any) => `${i.qty} × ${i.name}`).join(', ')}</p>
           <StatusSteps status={o.status} />
           {o.status === 'cancelled' && <p className="text-sm text-red-400">Cancelled: {o.cancel_reason}</p>}
+          {payMessage('order', o) && ['refund_pending', 'refunded'].includes(o.payment_status) && <p className="text-xs text-champagne">{payMessage('order', o)}</p>}
           <div className="flex justify-between text-sm"><span className="text-taupe">{new Date(o.created_at).toLocaleString('en-IN')} · {ORDER_PAY[o.payment_status]}</span><span className="font-serif text-lg text-champagne">{rupees(o.total)}</span></div>
         </Link>))}
     </div>

@@ -49,12 +49,14 @@ export default function BookDineFlow({ user }: { user: { name: string; phone: st
     setPending({ code, intent });
     if (intent.mode !== 'razorpay') return; // demo: user confirms in the labelled demo box below
     if (!(await loadRazorpay())) { setErr('Could not load the payment window. Check your internet and press "Try payment again".'); return; }
-    new window.Razorpay({
+    const rz = new window.Razorpay({
       key: intent.keyId, amount: intent.amountPaise, currency: 'INR', order_id: intent.razorpayOrderId, name: 'VINDU HAVELI', description: `Table advance · ${code}`,
       prefill: { name, contact: phone, email: user.email }, theme: { color: '#D6AD65' },
       handler: (resp: any) => { setBusy(true); finish(resp).catch((e) => { setErr(e.message); setBusy(false); }); },
       modal: { ondismiss: () => setErr('Payment was not completed. Your table is held for a few minutes; press "Try payment again" to finish.') },
-    }).open();
+    });
+    rz.on('payment.failed', (r: any) => setErr(r?.error?.description ? `Payment failed: ${r.error.description}. You can retry in the payment window.` : 'Payment failed. You can retry in the payment window.'));
+    rz.open();
   };
   const pay = async () => {
     setErr(''); setBusy(true);

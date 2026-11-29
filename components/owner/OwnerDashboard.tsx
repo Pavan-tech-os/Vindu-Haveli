@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import Link from 'next/link';
-import { CalendarCheck, ChefHat, LayoutGrid, Settings, ShoppingBag } from 'lucide-react';
+import { CalendarCheck, ChefHat, IndianRupee, LayoutGrid, Settings, ShoppingBag } from 'lucide-react';
 import RestaurantLogo from '../RestaurantLogo';
 import LogoutButton from '../LogoutButton';
 import ReservationsPanel from './ReservationsPanel';
@@ -9,8 +9,9 @@ import OrdersPanel from './OrdersPanel';
 import KitchenView from './KitchenView';
 import TablesPanel from './TablesPanel';
 import SettingsPanel from './SettingsPanel';
+import PaymentsPanel from './PaymentsPanel';
 
-const TABS = [['res', 'Reservations', CalendarCheck], ['orders', 'Food Orders', ShoppingBag], ['kitchen', 'Kitchen', ChefHat], ['tables', 'Tables', LayoutGrid], ['settings', 'Settings', Settings]] as const;
+const TABS = [['res', 'Reservations', CalendarCheck], ['orders', 'Food Orders', ShoppingBag], ['pay', 'Payments & Refunds', IndianRupee], ['kitchen', 'Kitchen', ChefHat], ['tables', 'Tables', LayoutGrid], ['settings', 'Settings', Settings]] as const;
 
 export default function OwnerDashboard({ name }: { name: string }) {
   const [tab, setTab] = useState<(typeof TABS)[number][0]>('res');
@@ -24,7 +25,7 @@ export default function OwnerDashboard({ name }: { name: string }) {
         {TABS.map(([k, l, I]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`chip flex items-center gap-2 ${tab === k ? 'chip-on' : ''}`}><I size={15} />{l}</button>)}
       </div>
       <div className="mt-6">
-        {tab === 'res' && <ReservationsPanel />}{tab === 'orders' && <OrdersPanel />}{tab === 'kitchen' && <KitchenView />}{tab === 'tables' && <TablesPanel />}{tab === 'settings' && <SettingsPanel />}
+        {tab === 'res' && <ReservationsPanel />}{tab === 'orders' && <OrdersPanel />}{tab === 'pay' && <PaymentsPanel />}{tab === 'kitchen' && <KitchenView />}{tab === 'tables' && <TablesPanel />}{tab === 'settings' && <SettingsPanel />}
       </div>
     </main>
   );

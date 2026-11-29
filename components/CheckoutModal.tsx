@@ -44,11 +44,13 @@ export default function CheckoutModal() {
     if (intent.mode === 'demo') { await api('/api/payments/demo-confirm', { body: { paymentId: intent.paymentId } }); }
     else {
       if (!(await loadRazorpay())) throw new Error('Could not load the payment window. Check your internet connection.');
-      await new Promise<void>((resolve, reject) => new window.Razorpay({
+      await new Promise<void>((resolve, reject) => { const rz = new window.Razorpay({
         key: intent.keyId, amount: intent.amountPaise, currency: 'INR', order_id: intent.razorpayOrderId, name: 'VINDU HAVELI', description: `Food order ${code}`, prefill: { name: f.name, contact: f.phone }, theme: { color: '#D6AD65' },
         handler: (r: any) => api('/api/payments/verify', { body: r }).then(() => resolve()).catch(reject),
         modal: { ondismiss: () => reject(new Error('Payment was not completed. Press Pay to try again.')) },
-      }).open());
+      });
+      rz.on('payment.failed', (r: any) => setErr(r?.error?.description ? `Payment failed: ${r.error.description}. You can retry in the payment window.` : 'Payment failed. You can retry in the payment window.'));
+      rz.open(); });
     }
     finishReceipt((await api<{ order: any }>(`/api/orders/${code}`)).order);
   };

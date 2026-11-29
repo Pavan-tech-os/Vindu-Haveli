@@ -62,12 +62,43 @@ Open http://localhost:3000. The database file is created automatically at `stora
 3. After booking, answer **YES: ORDER FOOD** (menu → cart → checkout is linked to your table) or **NO**.
 4. Log out, then log in with the owner email/password → **Owner Dashboard**: accept the booking, see the food order, open **Kitchen** and move the order New → Accepted → Preparing → Ready → Completed. The customer's **My Orders** page updates by itself.
 
-## 7. Turn on real payments (Razorpay)
-1. Create an account at https://dashboard.razorpay.com and copy your **Test** keys (*Settings → API Keys*).
-2. In `.env.local` fill `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`, then restart (`Ctrl + C`, `npm run dev`).
-3. Do a test booking with Razorpay's test card/UPI. The booking is marked **Paid** only after the server verifies the payment with Razorpay.
-4. Recommended: in Razorpay *Settings → Webhooks* add `https://YOUR-SITE/api/payments/webhook`, events `payment.captured` and `order.paid`, and put its secret in `RAZORPAY_WEBHOOK_SECRET`. This confirms bookings even if the customer closes the browser mid-payment.
-5. Going live: switch to Live keys and set `ALLOW_DEMO_PAYMENTS=false`.
+## 7. Payments, refunds and emails (Razorpay + EmailJS)
+
+### 7a. Razorpay (use TEST mode first)
+1. https://dashboard.razorpay.com -> switch to **Test Mode** -> *Account & Settings -> API Keys* -> generate keys. Put `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in `.env.local` (and in Vercel). Never commit them.
+2. *Webhooks -> Add new webhook*: URL `https://YOUR-SITE/api/payments/webhook`, choose your own secret, put it in `RAZORPAY_WEBHOOK_SECRET`. Tick: `payment.captured`, `order.paid`, `payment.failed`, `refund.processed`, `refund.failed`.
+   (Razorpay cannot reach `localhost`; for local webhook tests use a tunnel such as ngrok.)
+3. Demo payments: only for local development (`ALLOW_DEMO_PAYMENTS=true` and no Razorpay keys). They can never run when `NODE_ENV=production`.
+
+### 7b. Database migration
+Nothing to do: every start applies the safe migration (adds `refunds`, `webhook_events`, `email_log` and two columns on `payments`; deletes nothing). To run it by hand against Turso: `npm run migrate`.
+
+### 7c. Refunds (owner)
+Owner dashboard -> reject/cancel a paid booking or order (a reason is required) -> it shows **Refund needed** -> **Payments & Refunds** tab (or the button on the card) -> **Initiate refund** -> choose full/partial -> confirm. The server calls Razorpay `POST /v1/payments/{id}/refund`. "Processed" is shown only when Razorpay says so (the webhook updates it). If a refund shows "being confirmed", press **Check status**; never start a second one.
+Partial refunds can be switched off in Owner > Settings.
+
+### 7d. EmailJS (exactly two templates)
+1. EmailJS dashboard -> *Email Services*: connect your sender (Gmail etc.) -> copy the **Service ID**.
+2. *Account -> General*: copy the **Public Key**. *Account -> Security*: copy/create the **Private Key (Access Token)** and turn ON **Allow EmailJS API for non-browser applications**.
+3. *Email Templates -> Create* two templates. For each one, open the *Settings* tab and set: **To Email** `{{to_email}}`, **Subject** `{{subject}}`, **From Name** `{{restaurant_name}}`, **Reply To** `{{reply_to}}`. In the *Content* tab choose the code editor and paste the HTML:
+   - Customer: `docs/emailjs/customer-template.html` -> copy its Template ID to `EMAILJS_CUSTOMER_TEMPLATE_ID`
+   - Owner: `docs/emailjs/owner-template.html` -> copy its Template ID to `EMAILJS_OWNER_TEMPLATE_ID`
+4. Fill `EMAILJS_SERVICE_ID`, `NEXT_PUBLIC_EMAILJS_PUBLIC_KEY`, `EMAILJS_PRIVATE_KEY`, `OWNER_NOTIFY_EMAIL`, `NEXT_PUBLIC_SITE_URL`.
+All 30 email types reuse these two templates; only the variables change.
+
+### 7e. Test (Razorpay Test Mode)
+Cards/UPI for test mode: https://razorpay.com/docs/payments/payments/test-card-details/ (UPI success `success@razorpay`, failure `failure@razorpay`).
+1. Book a table, pay -> booking appears for the owner, both emails arrive once.
+2. Pay with the failure UPI -> the checkout shows the failure and you can retry; nothing is confirmed.
+3. Owner rejects the paid booking -> "Refund needed" -> Initiate refund -> check Razorpay Dashboard (Test) -> Transactions -> Refunds, and the customer's page.
+4. Order food with a card, then reject/cancel as owner and refund the same way.
+5. `npm test` runs 61 automated tests (they use a fake Razorpay/EmailJS; they do NOT replace step 1-4).
+
+### 7f. Go live
+Razorpay: complete KYC, switch to **Live Mode**, generate Live keys, create the webhook again in Live mode (new secret), replace the three values in Vercel, redeploy. Keep `ALLOW_DEMO_PAYMENTS=false`. Make one small real payment and refund it yourself before opening to customers.
+
+### 7g. Vercel
+Add every variable from `.env.example` (Project -> Settings -> Environment Variables), including `TURSO_*`, `COOKIE_SECURE=true`, `NEXT_PUBLIC_SITE_URL` and `CRON_SECRET`, then redeploy. `vercel.json` schedules the daily owner summary at 17:30 UTC (11:00 PM IST).
 
 ## 8. Owner settings
 Owner Dashboard → **Settings**: advance amount (default ₹200), booking duration (default 90 min), opening hours, slot interval, auto-confirm, and a form to give a customer a temporary password if they forgot theirs.

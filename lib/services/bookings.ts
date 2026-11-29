@@ -4,6 +4,7 @@ import { Settings, getSettings } from '../settings';
 import { ApiError, bad, int, optStr, phone as vPhone, str } from '../validate';
 import { DEFAULT_TZ, daysBetween, isDate, nowInTz } from '../time';
 import { PublicUser } from './auth';
+import { payCols } from './paycols';
 
 export const TZ = () => process.env.RESTAURANT_TIMEZONE || DEFAULT_TZ;
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -91,7 +92,7 @@ export async function createBooking(db: Db, user: PublicUser, input: BookingInpu
   });
 }
 
-const SELECT = `SELECT r.*, t.label AS table_label, t.seats AS table_seats, u.email AS customer_email FROM reservations r JOIN dining_tables t ON t.id = r.table_id JOIN users u ON u.id = r.user_id`;
+const SELECT = `SELECT r.*, t.label AS table_label, t.seats AS table_seats, u.email AS customer_email, ${payCols('booking', 'r')} FROM reservations r JOIN dining_tables t ON t.id = r.table_id JOIN users u ON u.id = r.user_id`;
 export const getBookingById = (db: Db, id: number): Promise<any> => db.prepare(`${SELECT} WHERE r.id = ?`).get(id);
 export const getBookingByCode = (db: Db, code: string): Promise<any> => db.prepare(`${SELECT} WHERE r.code = ?`).get(code);
 export const listUserBookings = (db: Db, userId: number) => db.prepare(`${SELECT} WHERE r.user_id = ? AND r.status NOT IN ('expired') ORDER BY r.booking_date DESC, r.start_min DESC`).all(userId);
@@ -134,13 +135,6 @@ export async function ownerSetStatus(db: Db, id: number, status: string, reason:
     .run(status, refund && b.payment_status === 'paid' ? 'refund_pending' : b.payment_status, reason.trim().slice(0, 300), new Date(now).toISOString(), id);
   return getBookingById(db, id);
 }
-export async function ownerMarkRefunded(db: Db, id: number, now = Date.now()) {
-  const b = await db.prepare('SELECT * FROM reservations WHERE id = ?').get(id); if (!b) throw new ApiError(404, 'Booking not found.');
-  if (b.payment_status !== 'refund_pending') throw bad('No refund is pending for this booking.');
-  await db.prepare("UPDATE reservations SET payment_status = 'refunded', updated_at = ? WHERE id = ?").run(new Date(now).toISOString(), id);
-  return getBookingById(db, id);
-}
-
 /** Customers may cancel their own upcoming booking. A paid advance becomes 'refund_pending' for the owner to process. */
 export async function customerCancel(db: Db, user: PublicUser, code: string, now = Date.now()) {
   const b = await db.prepare('SELECT * FROM reservations WHERE code = ? AND user_id = ?').get(code, user.id);

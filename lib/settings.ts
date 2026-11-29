@@ -10,17 +10,18 @@ export interface Settings {
   hold_minutes: number;        // how long an unpaid booking holds the table
   max_advance_days: number;    // how far ahead customers may book
   auto_confirm: number;        // 1 = paid bookings are confirmed automatically; 0 = owner must accept
+  allow_partial_refund: number; // 1 = owner may refund less than the full amount; 0 = full refunds only
 }
 const envNum = (k: string, d: number) => { const v = Number(process.env[k]); return Number.isFinite(v) && process.env[k] ? v : d; };
 export const defaultSettings = (): Settings => ({
   advance_amount: envNum('DEFAULT_ADVANCE_AMOUNT', 200),
   booking_duration: envNum('DEFAULT_BOOKING_DURATION_MIN', 90),
   open_minutes: 11 * 60, close_minutes: 23 * 60 + 30, slot_interval: 30,
-  hold_minutes: 10, max_advance_days: 30, auto_confirm: 0,
+  hold_minutes: 10, max_advance_days: 30, auto_confirm: 0, allow_partial_refund: 1,
 });
 const LIMITS: Record<keyof Settings, [number, number]> = {
   advance_amount: [1, 100000], booking_duration: [30, 480], open_minutes: [0, 1439], close_minutes: [1, 1440],
-  slot_interval: [15, 120], hold_minutes: [3, 60], max_advance_days: [1, 365], auto_confirm: [0, 1],
+  slot_interval: [15, 120], hold_minutes: [3, 60], max_advance_days: [1, 365], auto_confirm: [0, 1], allow_partial_refund: [0, 1],
 };
 export async function getSettings(db: Db): Promise<Settings> {
   const s: any = defaultSettings();

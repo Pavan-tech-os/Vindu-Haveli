@@ -3,7 +3,8 @@ import { requireRole } from '@/lib/session';
 import { getDb } from '@/lib/db';
 import { listUserBookings, expireHolds } from '@/lib/services/bookings';
 import CancelBookingButton from '@/components/CancelBookingButton';
-import { BOOKING_PAY, BOOKING_STATUS, plain } from '@/lib/labels';
+import { BOOKING_STATUS, plain } from '@/lib/labels';
+import PaymentSummary from '@/components/PaymentSummary';
 import { dateLabel, minutesLabel } from '@/lib/time';
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'My Bookings | VINDU HAVELI' };
@@ -18,8 +19,7 @@ export default async function MyBookings() {
         {bookings.length === 0 && <p className="panel p-8 text-center text-taupe">No bookings yet. <Link href="/book-dine" className="text-gold underline">Book a table</Link></p>}
         {bookings.map((b: any) => (
           <div key={b.code} className="panel flex flex-wrap items-center justify-between gap-4 p-5">
-            <div><p className="font-mono text-champagne">{b.code}</p><p className="font-serif text-xl">{b.table_label} · {b.guests} guests</p><p className="text-sm text-taupe">{dateLabel(b.booking_date)} · {minutesLabel(b.start_min)} – {minutesLabel(b.end_min)}</p><p className="text-xs text-taupe">Advance ₹{b.advance_paise / 100} · {BOOKING_PAY[b.payment_status]}</p>
-              {b.status_reason && <p className="text-xs text-red-400">{b.status_reason}</p>}</div>
+            <div><p className="font-mono text-champagne">{b.code}</p><p className="font-serif text-xl">{b.table_label} · {b.guests} guests</p><p className="text-sm text-taupe">{dateLabel(b.booking_date)} · {minutesLabel(b.start_min)} – {minutesLabel(b.end_min)}</p><div className="mt-2 max-w-md"><PaymentSummary kind="booking" e={b} /></div></div>
             <div className="flex flex-col items-end gap-2">
               <span className={`rounded-full border px-3 py-0.5 text-xs font-semibold ${BOOKING_STATUS[b.status][1]}`}>{BOOKING_STATUS[b.status][0]}</span>
               <Link href={`/bookings/${b.code}`} className="text-sm text-gold underline">View / print receipt</Link>
